@@ -82,8 +82,9 @@ export const PALETTE = {
   pitchB: '#37a137',
   line: '#f4fff4',
   goalNet: 'rgba(255,255,255,0.85)',
-  home: '#e5382e', // Garuda red
-  homeDark: '#9e1f18',
+  home: '#ff2e26', // Garuda red — vivid, pops off the green pitch
+  homeDark: '#a80f08', // deep red outline for the heroes' kit
+  homeCape: '#e01408', // bright red cape on the celebration heroes
   homeTrim: '#ffffff',
   away: '#2563eb', // Komodo blue
   awayDark: '#173f9e',

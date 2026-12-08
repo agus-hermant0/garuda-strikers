@@ -249,8 +249,10 @@ export function createRenderer(canvas) {
     context.beginPath();
     context.arc(player.x, player.y, PLAYER_RADIUS, 0, TAU);
     context.fill();
-    context.strokeStyle = dark;
-    context.lineWidth = 3;
+    // Garuda gets a crisp white outline so the red pops off the green;
+    // Komodo keeps its dark outline.
+    context.strokeStyle = home ? '#ffffff' : dark;
+    context.lineWidth = home ? 3.5 : 3;
     context.beginPath();
     context.arc(player.x, player.y, PLAYER_RADIUS, 0, TAU);
     context.stroke();
@@ -311,8 +313,8 @@ export function createRenderer(canvas) {
   }
 
   function drawButton(x, y, w, h, label) {
-    // Drop shadow, bright gold face, dark outline, dark bold text.
-    context.fillStyle = 'rgba(0,0,0,0.35)';
+    // Red-tinted drop shadow, bright gold face, dark outline, dark bold text.
+    context.fillStyle = 'rgba(200, 16, 8, 0.55)';
     roundRect(x + 3, y + 5, w, h, 14);
     context.fill();
     context.fillStyle = PALETTE.accent;
@@ -415,7 +417,7 @@ export function createRenderer(canvas) {
     context.ellipse(cx, baseY + 6, 34 - jump * 0.5, 7, 0, 0, TAU);
     context.fill();
     // Cape, flowing behind the body.
-    context.fillStyle = '#8f1408';
+    context.fillStyle = PALETTE.homeCape;
     context.beginPath();
     context.moveTo(cx - 30, gy - 102);
     context.lineTo(cx + 30, gy - 102);
@@ -470,7 +472,7 @@ export function createRenderer(canvas) {
     context.lineWidth = 2;
     roundRect(cx - 24, gy - 158, 48, 34, 8);
     context.stroke();
-    context.fillStyle = '#e5382e';
+    context.fillStyle = PALETTE.home;
     context.beginPath();
     context.moveTo(cx - 12, gy - 156);
     context.lineTo(cx + 12, gy - 156);
@@ -568,6 +570,12 @@ export function createRenderer(canvas) {
     drawFlame(1190, FIELD.height, 110);
     drawFlame(1120, FIELD.height, 80);
     drawTrophy(FIELD.width / 2, 218);
+    // Soft red wash behind the hero row so the Garuda red dominates.
+    const redWash = context.createRadialGradient(FIELD.width / 2, 520, 40, FIELD.width / 2, 520, 560);
+    redWash.addColorStop(0, 'rgba(255, 46, 38, 0.20)');
+    redWash.addColorStop(1, 'rgba(255, 46, 38, 0)');
+    context.fillStyle = redWash;
+    context.fillRect(0, 200, FIELD.width, FIELD.height - 200);
     context.textBaseline = 'middle';
     context.fillStyle = '#0a2e1a';
     text('GARUDA JUARA!', FIELD.width / 2 + 4, 134, 76, '#0a2e1a', 'center', true);
@@ -598,6 +606,10 @@ export function createRenderer(canvas) {
     context.lineWidth = 2;
     roundRect(x, y, PANEL.width, height, 16);
     context.stroke();
+    // Garuda red accent stripe across the top of the panel.
+    context.fillStyle = PALETTE.home;
+    roundRect(x + 18, y + 12, PANEL.width - 36, 6, 3);
+    context.fill();
     context.textBaseline = 'alphabetic';
     text(title, FIELD.width / 2, y + 76, 46, PALETTE.text, 'center', true);
     for (let index = 0; index < lines.length; index += 1) {
