@@ -9,6 +9,7 @@ export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
 export const SCREEN_PAUSED = 'paused';
 export const SCREEN_OVER = 'over';
+export const SCREEN_CELEBRATE = 'celebrate';
 
 const TAU = Math.PI * 2;
 const PANEL = { width: 640, top: 150, line: 32, bottom: 76 };
@@ -309,8 +310,283 @@ export function createRenderer(canvas) {
     text(`${state.scoreHome} - ${state.scoreAway}`, FIELD.width / 2, FIELD.height / 2 + 92, 40, PALETTE.hudText, 'center', true);
   }
 
-  function drawPanel(title, lines, prompt) {
-    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom;
+  function drawButton(x, y, w, h, label) {
+    // Drop shadow, bright gold face, dark outline, dark bold text.
+    context.fillStyle = 'rgba(0,0,0,0.35)';
+    roundRect(x + 3, y + 5, w, h, 14);
+    context.fill();
+    context.fillStyle = PALETTE.accent;
+    roundRect(x, y, w, h, 14);
+    context.fill();
+    context.strokeStyle = '#a8841a';
+    context.lineWidth = 3;
+    roundRect(x, y, w, h, 14);
+    context.stroke();
+    context.textBaseline = 'middle';
+    text(label, x + w / 2, y + h / 2 + 1, 26, '#0a2e1a', 'center', true);
+  }
+
+  function drawMiniMap(state) {
+    // Live map of the pitch in the bottom-right corner: red Garuda dots,
+    // blue Komodo dots, a bigger gold dot for the ball.
+    const mx = FIELD.width - 216;
+    const my = FIELD.height - 136;
+    const mw = 200;
+    const mh = 120;
+    context.fillStyle = 'rgba(6, 24, 14, 0.88)';
+    roundRect(mx, my, mw, mh, 10);
+    context.fill();
+    context.strokeStyle = 'rgba(255,255,255,0.35)';
+    context.lineWidth = 2;
+    roundRect(mx, my, mw, mh, 10);
+    context.stroke();
+    const px = mx + 8;
+    const py = my + 8;
+    const pw = mw - 16;
+    const ph = mh - 16;
+    context.strokeStyle = 'rgba(255,255,255,0.75)';
+    context.lineWidth = 1.5;
+    context.strokeRect(px, py, pw, ph);
+    context.beginPath();
+    context.moveTo(px + pw / 2, py);
+    context.lineTo(px + pw / 2, py + ph);
+    context.stroke();
+    context.beginPath();
+    context.arc(px + pw / 2, py + ph / 2, 10, 0, TAU);
+    context.stroke();
+    context.strokeRect(px, py + ph / 2 - 18, 16, 36);
+    context.strokeRect(px + pw - 16, py + ph / 2 - 18, 16, 36);
+    const dot = (x, y, r, color) => {
+      const sx = px + ((x - PITCH.x) / PITCH.w) * pw;
+      const sy = py + ((y - PITCH.y) / PITCH.h) * ph;
+      context.fillStyle = color;
+      context.beginPath();
+      context.arc(sx, sy, r, 0, TAU);
+      context.fill();
+    };
+    for (const player of state.players) {
+      dot(player.x, player.y, 4, player.team === 0 ? PALETTE.home : PALETTE.away);
+    }
+    const bx = px + ((state.ball.x - PITCH.x) / PITCH.w) * pw;
+    const by = py + ((state.ball.y - PITCH.y) / PITCH.h) * ph;
+    context.fillStyle = PALETTE.accent;
+    context.beginPath();
+    context.arc(bx, by, 5.5, 0, TAU);
+    context.fill();
+    context.strokeStyle = 'rgba(0,0,0,0.6)';
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(bx, by, 5.5, 0, TAU);
+    context.stroke();
+  }
+
+  // Deterministic confetti for the celebration, so every render looks the same.
+  const confetti = [];
+  {
+    const rnd = mulberry32(777);
+    for (let index = 0; index < 90; index += 1) {
+      confetti.push({
+        x: rnd() * FIELD.width,
+        y: rnd() * FIELD.height,
+        w: 7 + rnd() * 7,
+        h: 5 + rnd() * 6,
+        rot: rnd() * TAU,
+        color: CROWD_COLORS[Math.floor(rnd() * CROWD_COLORS.length)],
+      });
+    }
+  }
+
+  /** One blocky celebration hero, drawn from rectangles only: helmet with a
+   *  red plume, cape, red kit with a number, raised arms, jumping. (cx, baseY)
+   *  is the ground under its feet; jump lifts it off the ground. */
+  function drawBlockyHero(cx, baseY, number, jump) {
+    const gy = baseY - jump;
+    // Gold glow behind the hero.
+    const glow = context.createRadialGradient(cx, gy - 90, 10, cx, gy - 90, 130);
+    glow.addColorStop(0, 'rgba(255, 217, 77, 0.38)');
+    glow.addColorStop(1, 'rgba(255, 217, 77, 0)');
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(cx, gy - 90, 130, 0, TAU);
+    context.fill();
+    // Shadow on the ground (smaller while jumping).
+    context.fillStyle = PALETTE.shadow;
+    context.beginPath();
+    context.ellipse(cx, baseY + 6, 34 - jump * 0.5, 7, 0, 0, TAU);
+    context.fill();
+    // Cape, flowing behind the body.
+    context.fillStyle = '#8f1408';
+    context.beginPath();
+    context.moveTo(cx - 30, gy - 102);
+    context.lineTo(cx + 30, gy - 102);
+    context.lineTo(cx + 46, gy - 8);
+    context.lineTo(cx - 46, gy - 8);
+    context.closePath();
+    context.fill();
+    // Legs and boots.
+    context.fillStyle = '#1c2a4a';
+    context.fillRect(cx - 20, gy - 36, 17, 36);
+    context.fillRect(cx + 3, gy - 36, 17, 36);
+    context.fillStyle = '#111111';
+    context.fillRect(cx - 22, gy - 9, 21, 9);
+    context.fillRect(cx + 1, gy - 9, 21, 9);
+    // Body: red kit with a gold belt and a white number.
+    context.fillStyle = PALETTE.home;
+    context.fillRect(cx - 32, gy - 106, 64, 70);
+    context.strokeStyle = PALETTE.homeDark;
+    context.lineWidth = 3;
+    context.strokeRect(cx - 32, gy - 106, 64, 70);
+    context.fillStyle = PALETTE.accent;
+    context.fillRect(cx - 32, gy - 44, 64, 8);
+    context.textBaseline = 'middle';
+    text(String(number), cx, gy - 72, 26, '#ffffff', 'center', true);
+    // Raised arms, angled up and out, with square hands.
+    for (const side of [-1, 1]) {
+      context.save();
+      context.translate(cx + side * 32, gy - 96);
+      context.rotate(side * 0.9);
+      context.fillStyle = PALETTE.home;
+      context.fillRect(-8, -52, 16, 52);
+      context.fillStyle = '#f2c184';
+      context.fillRect(-9, -66, 18, 16);
+      context.restore();
+    }
+    // Head: skin square with eyes and a smile.
+    context.fillStyle = '#f2c184';
+    context.fillRect(cx - 22, gy - 150, 44, 44);
+    context.fillStyle = '#1c1c1c';
+    context.fillRect(cx - 13, gy - 134, 6, 9);
+    context.fillRect(cx + 7, gy - 134, 6, 9);
+    context.strokeStyle = '#1c1c1c';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(cx, gy - 124, 8, Math.PI * 0.15, Math.PI * 0.85);
+    context.stroke();
+    // Helmet: silver cap over the top of the head, red plume on top.
+    context.fillStyle = '#c7ccd4';
+    roundRect(cx - 24, gy - 158, 48, 34, 8);
+    context.fill();
+    context.strokeStyle = '#8a939e';
+    context.lineWidth = 2;
+    roundRect(cx - 24, gy - 158, 48, 34, 8);
+    context.stroke();
+    context.fillStyle = '#e5382e';
+    context.beginPath();
+    context.moveTo(cx - 12, gy - 156);
+    context.lineTo(cx + 12, gy - 156);
+    context.lineTo(cx, gy - 182);
+    context.closePath();
+    context.fill();
+  }
+
+  function drawTrophy(cx, topY) {
+    const glow = context.createRadialGradient(cx, topY + 50, 10, cx, topY + 50, 120);
+    glow.addColorStop(0, 'rgba(255, 217, 77, 0.45)');
+    glow.addColorStop(1, 'rgba(255, 217, 77, 0)');
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(cx, topY + 50, 120, 0, TAU);
+    context.fill();
+    // Cup.
+    context.fillStyle = PALETTE.accent;
+    context.beginPath();
+    context.moveTo(cx - 34, topY);
+    context.lineTo(cx + 34, topY);
+    context.lineTo(cx + 22, topY + 52);
+    context.lineTo(cx - 22, topY + 52);
+    context.closePath();
+    context.fill();
+    context.strokeStyle = '#a8841a';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(cx - 34, topY + 22, 13, Math.PI * 0.5, Math.PI * 1.5);
+    context.stroke();
+    context.beginPath();
+    context.arc(cx + 34, topY + 22, 13, Math.PI * 1.5, Math.PI * 0.5);
+    context.stroke();
+    context.fillStyle = '#ffffff';
+    context.fillRect(cx - 24, topY + 8, 8, 26);
+    // Stem and base.
+    context.fillStyle = PALETTE.accent;
+    context.fillRect(cx - 8, topY + 52, 16, 22);
+    context.fillStyle = '#a8841a';
+    context.fillRect(cx - 26, topY + 74, 52, 12);
+    context.fillRect(cx - 34, topY + 86, 68, 10);
+  }
+
+  function drawLightning(points) {
+    context.strokeStyle = 'rgba(255, 243, 176, 0.4)';
+    context.lineWidth = 10;
+    context.beginPath();
+    context.moveTo(points[0][0], points[0][1]);
+    for (let index = 1; index < points.length; index += 1) context.lineTo(points[index][0], points[index][1]);
+    context.stroke();
+    context.strokeStyle = '#fffbe8';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(points[0][0], points[0][1]);
+    for (let index = 1; index < points.length; index += 1) context.lineTo(points[index][0], points[index][1]);
+    context.stroke();
+  }
+
+  function drawFlame(x, baseY, h) {
+    // Layered flame tongues: orange outside, yellow inside, pale core.
+    const layers = [
+      ['#ff7a1a', 1.0],
+      ['#ffb347', 0.68],
+      ['#fff3c4', 0.38],
+    ];
+    for (const [color, scale] of layers) {
+      const w = 34 * scale;
+      context.fillStyle = color;
+      context.beginPath();
+      context.moveTo(x - w, baseY);
+      context.quadraticCurveTo(x - w * 0.7, baseY - h * scale * 0.55, x, baseY - h * scale);
+      context.quadraticCurveTo(x + w * 0.7, baseY - h * scale * 0.55, x + w, baseY);
+      context.closePath();
+      context.fill();
+    }
+  }
+
+  /** Victory party: blocky Garuda heroes, a trophy, lightning, flames and
+   *  confetti over the stadium, with the final score. Bright by design. */
+  function drawCelebration(state) {
+    context.fillStyle = 'rgba(4, 18, 10, 0.35)';
+    context.fillRect(0, 0, FIELD.width, FIELD.height);
+    drawLightning([[170, 40], [205, 105], [180, 130], [225, 200]]);
+    drawLightning([[1110, 30], [1075, 100], [1105, 125], [1065, 195]]);
+    for (const piece of confetti) {
+      context.save();
+      context.translate(piece.x, piece.y);
+      context.rotate(piece.rot);
+      context.fillStyle = piece.color;
+      context.fillRect(-piece.w / 2, -piece.h / 2, piece.w, piece.h);
+      context.restore();
+    }
+    drawFlame(90, FIELD.height, 110);
+    drawFlame(160, FIELD.height, 80);
+    drawFlame(1190, FIELD.height, 110);
+    drawFlame(1120, FIELD.height, 80);
+    drawTrophy(FIELD.width / 2, 218);
+    context.textBaseline = 'middle';
+    context.fillStyle = '#0a2e1a';
+    text('GARUDA JUARA!', FIELD.width / 2 + 4, 134, 76, '#0a2e1a', 'center', true);
+    text('GARUDA JUARA!', FIELD.width / 2, 130, 76, PALETTE.banner, 'center', true);
+    text(`Skor akhir: ${state.scoreHome} - ${state.scoreAway}`, FIELD.width / 2, 182, 30, PALETTE.text, 'center', true);
+    const heroes = [
+      { x: 330, number: 2, jump: 0 },
+      { x: 530, number: 3, jump: 18 },
+      { x: 750, number: 4, jump: 8 },
+      { x: 950, number: 1, jump: 14 },
+    ];
+    for (const hero of heroes) {
+      drawBlockyHero(hero.x, 640, hero.number, hero.jump);
+    }
+  }
+
+  function drawPanel(title, lines, prompt, buttonLabel) {
+    const buttonH = buttonLabel ? 76 : 0;
+    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom + buttonH;
     const x = (FIELD.width - PANEL.width) / 2;
     const y = (FIELD.height - height) / 2;
     context.fillStyle = 'rgba(4, 18, 10, 0.55)';
@@ -327,7 +603,15 @@ export function createRenderer(canvas) {
     for (let index = 0; index < lines.length; index += 1) {
       text(lines[index], FIELD.width / 2, y + PANEL.top + index * PANEL.line, 21, PALETTE.muted, 'center');
     }
-    text(prompt, FIELD.width / 2, y + height - 38, 23, PALETTE.accent, 'center', true);
+    if (buttonLabel) {
+      const bw = 300;
+      const bh = 56;
+      const bx = (FIELD.width - bw) / 2;
+      const by = y + PANEL.top + lines.length * PANEL.line + 8;
+      drawButton(bx, by, bw, bh, buttonLabel);
+      currentButton = { x: bx, y: by, w: bw, h: bh, label: buttonLabel };
+    }
+    text(prompt, FIELD.width / 2, y + height - 30, 23, PALETTE.accent, 'center', true);
   }
 
   const TITLE_LINES = [
@@ -340,7 +624,10 @@ export function createRenderer(canvas) {
   const PAUSED_LINES = ['Istirahat sebentar. Bolanya menunggu.'];
 
   /** Paint one frame: the stadium, then the HUD or a panel for the screen the game is on. */
+  let currentButton = null;
+
   function draw(state, screen, best) {
+    currentButton = null;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -348,19 +635,27 @@ export function createRenderer(canvas) {
     drawStands();
     drawPitch();
     drawGoals();
-    for (let index = 0; index < state.players.length; index += 1) {
-      drawPlayer(state.players[index], index, screen === SCREEN_PLAY ? state.controlled : -1);
+    // The celebration screen has its own blocky heroes: the regular round
+    // players stay off it so the two casts never overlap.
+    if (screen !== SCREEN_CELEBRATE) {
+      for (let index = 0; index < state.players.length; index += 1) {
+        drawPlayer(state.players[index], index, screen === SCREEN_PLAY ? state.controlled : -1);
+      }
+      drawBall(state.ball);
     }
-    drawBall(state.ball);
     if (screen === SCREEN_TITLE) {
       TITLE_LINES[4] = best > 0 ? `Gol terbanyak Garuda: ${best}` : 'Cetak gol sebanyak-banyaknya!';
-      drawPanel('GARUDA STRIKERS', TITLE_LINES, 'Tekan Enter untuk mulai');
+      drawPanel('GARUDA STRIKERS', TITLE_LINES, 'Tekan Enter untuk mulai', '▶ MULAI');
       return;
     }
     drawHud(state);
     if (state.phase === 'goal') drawGoalBanner(state);
-    if (screen === SCREEN_PAUSED) {
-      drawPanel('Jeda', PAUSED_LINES, 'Tekan P untuk lanjut');
+    if (screen === SCREEN_PLAY) {
+      drawMiniMap(state);
+    } else if (screen === SCREEN_CELEBRATE) {
+      drawCelebration(state);
+    } else if (screen === SCREEN_PAUSED) {
+      drawPanel('Jeda', PAUSED_LINES, 'Tekan P untuk lanjut', 'LANJUT');
     } else if (screen === SCREEN_OVER) {
       const result = state.scoreHome > state.scoreAway
         ? 'GARUDA MENANG!'
@@ -370,11 +665,25 @@ export function createRenderer(canvas) {
         `Skor akhir: ${state.scoreHome} - ${state.scoreAway}`,
         best > 0 ? `Gol terbanyak Garuda: ${best}` : '',
       ];
-      drawPanel('Full Time', lines, 'Tekan R untuk main lagi');
+      drawPanel('Full Time', lines, 'Tekan R untuk main lagi', 'MAIN LAGI');
     }
+  }
+
+  /** The button drawn on the current screen, in logical 1280x720 coords, or null. */
+  function buttonRect() {
+    return currentButton;
+  }
+
+  /** Convert a pointer event's client coords to logical playfield coords. */
+  function toLogical(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    const px = (clientX - rect.left) * ratio;
+    const py = (clientY - rect.top) * ratio;
+    return { x: (px - view.x) / view.scale, y: (py - view.y) / view.scale };
   }
 
   resize();
   window.addEventListener('resize', resize);
-  return { draw };
+  return { draw, buttonRect, toLogical };
 }

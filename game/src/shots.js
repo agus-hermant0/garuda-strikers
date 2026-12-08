@@ -4,7 +4,7 @@
 // is what a short game really looks like and the same seed always gives the same frame.
 import { PITCH, STEP } from './config.js';
 import { EVENT_OVER } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { SCREEN_CELEBRATE, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const START_SECONDS = 3;
 const PLAY_SECONDS = 22;
@@ -42,12 +42,14 @@ function autopilot(state) {
 }
 
 /**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
+ * Set `world` to the named scene (start, play, end or celebrate; any other name
+ * is start) and return the screen to draw over it and the best score to show.
+ * The celebrate scene plays a full match, then stages the victory party:
+ * the blocky Garuda heroes celebrating on the pitch.
  */
 export function stageShot(name, world) {
   world.reset();
-  if (name !== 'play' && name !== 'end') {
+  if (name !== 'play' && name !== 'end' && name !== 'celebrate') {
     for (let index = 0; index < START_SECONDS / STEP; index += 1) {
       const auto = autopilot(world.state);
       world.step(STEP, auto.input, auto.actions);
@@ -55,7 +57,7 @@ export function stageShot(name, world) {
     world.reset();
     return { screen: SCREEN_TITLE, best: 0 };
   }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
+  const limit = name === 'play' ? PLAY_SECONDS : END_LIMIT_SECONDS;
   for (let index = 0; index < limit / STEP; index += 1) {
     const auto = autopilot(world.state);
     const events = world.step(STEP, auto.input, auto.actions);
@@ -63,5 +65,8 @@ export function stageShot(name, world) {
     if (name === 'play' && world.state.phase === 'goal') break; // catch a goal celebration if one happens
   }
   const over = world.state.phase === 'over';
+  if (name === 'celebrate') {
+    return { screen: SCREEN_CELEBRATE, best: world.state.scoreHome };
+  }
   return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.scoreHome };
 }

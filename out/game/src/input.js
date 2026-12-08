@@ -18,7 +18,7 @@ const PASS = new Set(['KeyX', 'KeyC']);
 const PAUSE = new Set(['KeyP', 'Escape']);
 const RESTART = new Set(['KeyR']);
 
-export function createInput(target) {
+export function createInput(target, hooks = {}) {
   let left = false;
   let right = false;
   let up = false;
@@ -56,8 +56,15 @@ export function createInput(target) {
     up = false;
     down = false;
   });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
+  // A click on a canvas button fires that button's action; a click anywhere
+  // else is still a confirm (start / resume), as before.
+  target.addEventListener('pointerdown', (event) => {
+    let flag = 0;
+    if (hooks.toLogical && hooks.buttonAction) {
+      const logical = hooks.toLogical(event.clientX, event.clientY);
+      flag = hooks.buttonAction(logical.x, logical.y) || 0;
+    }
+    actions |= flag || ACTION_CONFIRM;
   });
 
   return {

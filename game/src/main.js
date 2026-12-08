@@ -45,6 +45,7 @@ function runShot(name) {
   let painted = 0;
   function paint() {
     renderer.draw(world.state, scene.screen, scene.best);
+    window.__button = renderer.buttonRect();
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -53,7 +54,18 @@ function runShot(name) {
 }
 
 function runGame() {
-  const input = createInput(canvas);
+  const input = createInput(canvas, {
+    toLogical: (x, y) => renderer.toLogical(x, y),
+    buttonAction: (lx, ly) => {
+      const b = renderer.buttonRect();
+      if (!b) return 0;
+      if (lx < b.x || lx > b.x + b.w || ly < b.y || ly > b.y + b.h) return 0;
+      if (screen === SCREEN_TITLE) return ACTION_CONFIRM;
+      if (screen === SCREEN_OVER) return ACTION_RESTART;
+      if (screen === SCREEN_PAUSED) return ACTION_CONFIRM;
+      return 0;
+    },
+  });
   let screen = SCREEN_TITLE;
   let best = readBest();
   let accumulator = 0;
@@ -122,6 +134,8 @@ function runGame() {
       accumulator = 0;
     }
     renderer.draw(world.state, screen, best);
+    window.__button = renderer.buttonRect();
+    window.__screen = screen;
   }
 
   // Leaving the tab pauses a running game rather than letting the clock run unseen.

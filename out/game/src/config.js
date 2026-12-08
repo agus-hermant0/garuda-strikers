@@ -23,7 +23,7 @@ export const PLAYER_RADIUS = 17;
 export const PLAYER = {
   outfieldSpeed: 258,
   gkSpeed: 250,
-  controlledSpeed: 275,
+  controlledSpeed: 262,
   dribbleFactor: 0.78, // carrying the ball slows a player down, so defenders can catch up
   shootPower: 600,
   passPower: 430,
@@ -32,6 +32,31 @@ export const PLAYER = {
   tackleCooldown: 0.9,
   blockCooldown: 0.5,
 };
+
+/** Attacking brain, per team [home, away]: the away side shoots earlier and
+ *  holds the ball a little longer under pressure, so it actually gets shots
+ *  away against the fast home controlled player instead of being tackled in
+ *  midfield every attack. */
+export const AI_ATTACK = {
+  shootRange: [270, 300],
+  passPressure: [60, 60],
+  wingCut: [110, 0],
+  // Carrying the ball: the away side dribbles faster so its carriers can
+  // outrun the press and reach shooting range instead of being tackled
+  // in midfield on every attack.
+  dribble: [0.78, 1.0],
+};
+
+/** Pass targeting: how much a pass values a mate ahead of the ball. Kept the
+ *  same for both teams: a pressured carrier must recycle to the most open
+ *  mate — even backwards — instead of forcing it forward into the press,
+ *  where the pass just ping-pongs between marked players and feeds counters. */
+export const PASS_AHEAD = [0.8, 0.8];
+
+/** Keeper speed factor per team [home, away]: the home keeper is a touch
+ *  slower and the away keeper a touch quicker, so both ends concede a fair
+ *  share of the shots they face. */
+export const GK_FACTOR = [0.85, 1.25];
 
 /** 4v4 formations: GK, DF, MF, FW. Home attacks right, away attacks left. */
 export const FORMATION_HOME = [

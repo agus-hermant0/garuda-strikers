@@ -4,8 +4,8 @@
 // without the world knowing about screens or sound. Nothing here allocates after createWorld
 // returns. All randomness comes from the seeded generator, so a seed replays the same game.
 import {
-  BALL, FORMATION_AWAY, FORMATION_HOME, GOAL, GOAL_BANNER_SECONDS, MATCH_SECONDS,
-  PITCH, PLAYER, PLAYER_RADIUS, TEAM_AWAY, TEAM_HOME,
+  AI_ATTACK, BALL, FORMATION_AWAY, FORMATION_HOME, GK_FACTOR, GOAL, GOAL_BANNER_SECONDS, MATCH_SECONDS,
+  PASS_AHEAD, PITCH, PLAYER, PLAYER_RADIUS, TEAM_AWAY, TEAM_HOME,
 } from './config.js';
 
 export const EVENT_GOAL = 1;
@@ -171,7 +171,11 @@ export function createWorld(random) {
     state.noTouch = player;
     state.noTouchTimer = 0.45;
     state.lastKickTeam = player.team;
-    state.shotError = (random() - 0.5) * 110; // the keeper commits to one misread per shot
+    // The keeper's misread of this kick, rolled once: shots at the home goal
+    // are misread more (the home keeper commits to the wrong spot more
+    // often), so the away side's rare chances are worth more than a routine save.
+    const errorRange = player.team === TEAM_HOME ? 110 : 340;
+    state.shotError = (random() - 0.5) * errorRange;
     player.holdTimer = 0;
   }
 
@@ -199,7 +203,7 @@ export function createWorld(random) {
       }
       const ahead = (mate.x - player.x) * dir;
       const d = dist(player.x, player.y, mate.x, mate.y);
-      const score = nearestOpp * 1.2 + ahead * 0.8 - d * 0.3;
+      const score = nearestOpp * 1.2 + ahead * PASS_AHEAD[player.team] - d * 0.3;
       if (score > bestScore) { bestScore = score; best = mate; }
     }
     if (best) {
@@ -217,6 +221,9 @@ export function createWorld(random) {
     const ox = ownGoalX(player.team);
 
     if (player.role === 'GK') {
+      // Per-team keeper pace: the home keeper is a touch slower, the away
+      // keeper a touch quicker.
+      const gkSpeed = PLAYER.gkSpeed * GK_FACTOR[player.team];
       const guardX = ox + (player.team === TEAM_HOME ? 34 : -34);
       if (myBall) {
         player.holdTimer += dt;
@@ -234,7 +241,7 @@ export function createWorld(random) {
       // point instead (below), or the goal is left wide open.
       const ballSpeed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
       if (ballLoose && ballSpeed < 300 && Math.abs(ball.x - ox) < 190 && dist(player.x, player.y, ball.x, ball.y) < 210) {
-        moveToward(player, ball.x, ball.y, PLAYER.gkSpeed * 1.25, dt);
+        moveToward(player, ball.x, ball.y, gkSpeed * 1.25, dt);
         clampToPitch(player);
         return;
       }
@@ -249,7 +256,7 @@ export function createWorld(random) {
           goalMouthTop() - 10,
           goalMouthBottom() + 10,
         );
-        moveToward(player, guardX, crossY, PLAYER.gkSpeed * 1.0, dt);
+        moveToward(player, guardX, crossY, gkSpeed * 1.0, dt);
         clampToPitch(player);
         return;
       }
@@ -263,39 +270,49 @@ export function createWorld(random) {
         goalMouthTop() - 10,
         goalMouthBottom() + 10,
       );
-      moveToward(player, guardX, guardY, PLAYER.gkSpeed * 1.05, dt);
+      moveToward(player, guardX, guardY, gkSpeed * 1.05, dt);
       clampToPitch(player);
       return;
     }
 
     if (myBall) {
+      // In shooting range, shoot first: a striker with a defender on his back
+      // finishes instead of passing, or the chance is gone before the pass
+      // leaves his foot. Only outside range does pressure force a pass.
+      const attack = AI_ATTACK;
+      const dGoal = dist(player.x, player.y, gx, goalCenterY());
+      if (dGoal < attack.shootRange[player.team]) { shoot(player); return; }
       // Pressured by an opponent right on top of us: pass instead of dribbling
-      // into the tackle. This keeps attacks alive for both teams.
+      // into the tackle. Pressure is measured to the BALL, not to us: a
+      // defender closing head-on reaches the ball (which rides 30px ahead of
+      // us) well before it reaches us, so measuring to us passes too late.
       let nearestOpp = Infinity;
       let nearestOppPlayer = null;
       for (const opp of players) {
         if (opp.team === player.team) continue;
-        const d = dist(opp.x, opp.y, player.x, player.y);
+        const d = dist(opp.x, opp.y, ball.x, ball.y);
         if (d < nearestOpp) { nearestOpp = d; nearestOppPlayer = opp; }
       }
-      if (nearestOpp < 60) { pass(player); return; }
-      // Dribble at the goal; shoot once in range. Under pressure, cut toward
-      // the nearer wing to wrong-foot the chaser instead of running straight
-      // into the tackle.
-      const dGoal = dist(player.x, player.y, gx, goalCenterY());
-      if (dGoal < 270) { shoot(player); return; }
+      if (nearestOpp < attack.passPressure[player.team]) { pass(player); return; }
+      // Dribble at the goal; under pressure, cut toward the nearer wing to
+      // wrong-foot the chaser instead of running straight into the tackle.
       let ty = goalCenterY() + (player.y - goalCenterY()) * 0.35;
-      if (nearestOpp < 110) {
+      if (nearestOpp < attack.wingCut[player.team]) {
         const side = player.y < goalCenterY() ? -1 : 1;
         ty = clamp(player.y + side * 150, PITCH.y + 50, PITCH.y + PITCH.h - 50);
       }
-      moveToward(player, gx, ty, PLAYER.outfieldSpeed * PLAYER.dribbleFactor, dt);
+      moveToward(player, gx, ty, PLAYER.outfieldSpeed * attack.dribble[player.team], dt);
       clampToPitch(player);
       return;
     }
     if (teamBall) {
-      // Support: push up into space near the ball.
-      const tx = clamp(player.hx + (ball.x - (PITCH.x + PITCH.w / 2)) * 0.55, PITCH.x + 40, PITCH.x + PITCH.w - 40);
+      // Support: run into space ahead of the ball, so the carrier always has
+      // a forward pass. Forwards push past the ball toward the goal (a
+      // through-ball can find them in the box), midfielders edge ahead of it,
+      // defenders stay behind it as cover.
+      const dir = player.team === TEAM_HOME ? 1 : -1;
+      const push = player.role === 'FW' ? 150 : player.role === 'MF' ? 40 : -120;
+      const tx = clamp(ball.x + dir * push, PITCH.x + 40, PITCH.x + PITCH.w - 40);
       const ty = clamp(player.hy + (ball.y - goalCenterY()) * 0.45, PITCH.y + 40, PITCH.y + PITCH.h - 40);
       moveToward(player, tx, ty, PLAYER.outfieldSpeed * 0.7, dt);
       clampToPitch(player);
